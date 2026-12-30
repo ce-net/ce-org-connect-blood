@@ -84,27 +84,28 @@ priv fn now_secs() -> u64 needs { std.sys.Clock } {
     (ts.ns / 1000000000).to_u64()
 }
 
-priv fn load_state(path: str) -> OrgConnectState needs { std.sys.Fs } {
-    let exists = std.sys.Fs.exists(path) catch {
-        std.sys.IoError { .. } => false,
+priv fn load_state(path: str) -> OrgConnectState needs { std.sys.Fs } fails { OrgError } {
+    if path.is_empty() {
+        return new_org_connect_state()
     }
-    if path.is_empty() || !exists {
+    let exists = std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => fail .StateCorrupt,
+    }
+    if !exists {
         return new_org_connect_state()
     }
     let txt = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { .. } => return new_org_connect_state(),
-        std.Malformed { .. } => return new_org_connect_state(),
+        std.sys.IoError { .. } => fail .StateCorrupt,
+        std.Malformed { .. } => fail .StateCorrupt,
     }
-    std.json.decode<OrgConnectState>(txt) catch {
-        std.json.Bad { .. } => new_org_connect_state(),
-    }
+    decode_state_json(txt)?
 }
 
 priv fn save_state(path: str, st: OrgConnectState) -> bool needs { std.sys.Fs } {
     if path.is_empty() {
         return true
     }
-    let body = std.json.encode(st)
+    let body = encode_state_json(st)
     std.sys.write_text(path, body) catch {
         std.sys.IoError { .. } => return false,
     }
@@ -200,7 +201,9 @@ pub fn main() -> u8 {
         if cmd == "register-cap" {
             let org_id = flag_val(args, "--org", "")
             let cap_uri = flag_val(args, "--cap", "")
-            let st = load_state(state_path)
+            let st = load_state(state_path) catch {
+                e => return fail_json(error_name(e), "failed loading state file")
+            }
             let updated = register_org_cap(mut st, org_id, cap_uri) catch {
                 e => return fail_json(error_name(e), "register-cap rejected")
             }
@@ -220,7 +223,9 @@ pub fn main() -> u8 {
             let .Some(scope) = parse_scope(scope_raw) else {
                 return fail_json("InvalidInput", "invalid --scope")
             }
-            let st = load_state(state_path)
+            let st = load_state(state_path) catch {
+                e => return fail_json(error_name(e), "failed loading state file")
+            }
             let ident = create_org(mut st, slug, name, owner_key, scope, split_non_empty(caps_raw), now_s) catch {
                 e => return fail_json(error_name(e), "create-org rejected")
             }
@@ -244,7 +249,9 @@ pub fn main() -> u8 {
             let rights = parse_rights_csv(rights_raw) catch {
                 e => return fail_json(error_name(e), "invalid --rights")
             }
-            let st = load_state(state_path)
+            let st = load_state(state_path) catch {
+                e => return fail_json(error_name(e), "failed loading state file")
+            }
             let grant = issue_peer_grant(mut st, from_org, to_org, split_non_empty(caps_raw), rights, ttl_s, now_s) catch {
                 e => return fail_json(error_name(e), "peer-grant rejected")
             }
@@ -269,7 +276,9 @@ pub fn main() -> u8 {
             let rights = parse_rights_csv(rights_raw) catch {
                 e => return fail_json(error_name(e), "invalid --rights")
             }
-            let st = load_state(state_path)
+            let st = load_state(state_path) catch {
+                e => return fail_json(error_name(e), "failed loading state file")
+            }
             let grant = attenuate_peer_grant(mut st, parent_id, from_org, to_org, split_non_empty(caps_raw), rights, ttl_s, now_s) catch {
                 e => return fail_json(error_name(e), "attenuate rejected")
             }
@@ -283,7 +292,9 @@ pub fn main() -> u8 {
         if cmd == "revoke" {
             let from_org = flag_val(args, "--from", "")
             let grant_id = flag_val(args, "--grant-id", "")
-            let st = load_state(state_path)
+            let st = load_state(state_path) catch {
+                e => return fail_json(error_name(e), "failed loading state file")
+            }
             let cnt = revoke_peer_grant(mut st, from_org, grant_id) catch {
                 e => return fail_json(error_name(e), "revoke rejected")
             }
@@ -304,7 +315,9 @@ pub fn main() -> u8 {
             let .Some(req_right) = parse_right(right_raw) else {
                 return fail_json("InvalidInput", "invalid --right")
             }
-            let st = load_state(state_path)
+            let st = load_state(state_path) catch {
+                e => return fail_json(error_name(e), "failed loading state file")
+            }
             let gopt: Option<OrgPeerGrant> = if grant_id.is_empty() { .None } else { lookup_grant(st, grant_id) }
             let dec = authorize_peer_access(st, gopt, from_org, to_org, cap_uri, req_right, now_s) catch {
                 e => return fail_json(error_name(e), "authorize denied")

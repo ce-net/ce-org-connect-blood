@@ -272,3 +272,108 @@ test "register_org_cap rejects cross-org collision" {
     let added = register_org_cap(mut st, "org:beta-labs", "ce://beta-twin")?
     assert(added.starter_caps.len() == 2)
 }
+
+test "json state round-trip preserves orgs grants attenuation escalation denial and cascading revoke" {
+    // 1. Create orgs across separate save/load cycles
+    let st0 = new_org_connect_state()
+    let _ = create_org(mut st0, "ce-core", "CE Core", KEY_ACME, OrgScope.OrgInternal, ["ce://market", "ce://trana", "ce://trust"], NOW_BASE)?
+    let j1 = encode_state_json(st0)
+    let st1 = decode_state_json(j1)?
+    assert(st1.orgs.len() == 1)
+
+    // Cross-org capability hijack fails closed after reload
+    let clash = try { create_org(mut st1, "mini-app", "Mini App", KEY_BETA, OrgScope.OrgInternal, ["ce://market"], NOW_BASE)? }
+    if clash is .Err(e) {
+        assert(e == OrgError.CrossOrgDenied)
+    } else {
+        assert(false)
+    }
+
+    // Valid separate orgs persist across JSON save/load
+    let _ = create_org(mut st1, "mini-app", "Mini App", KEY_BETA, OrgScope.PublicOpenSource, ["ce://mini-app"], NOW_BASE)?
+    let _ = create_org(mut st1, "sub-agent", "Sub Agent", KEY_GAMMA, OrgScope.DevicePrivate, [], NOW_BASE)?
+    let j2 = encode_state_json(st1)
+    let st2 = decode_state_json(j2)?
+    assert(st2.orgs.len() == 3)
+
+    // 2. Issue root peer grant, save & reload
+    let root = issue_peer_grant(
+        mut st2,
+        "org:ce-core",
+        "org:mini-app",
+        ["ce://market", "ce://trana"],
+        [PeerRight.Read, PeerRight.Catalog, PeerRight.Delegate],
+        7200,
+        NOW_BASE,
+    )?
+    let j3 = encode_state_json(st2)
+    let st3 = decode_state_json(j3)?
+    assert(st3.grants.len() == 1)
+    assert(st3.next_grant_seq == 2)
+
+    // 3. Attenuate to sub-agent after reload; widening right fails closed with EscalationDenied
+    let widened = try {
+        attenuate_peer_grant(mut st3, root.grant_id, "org:mini-app", "org:sub-agent", ["ce://market"], [PeerRight.Publish], 1800, NOW_BASE + 10)?
+    }
+    if widened is .Err(e) {
+        assert(e == OrgError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+    let child = attenuate_peer_grant(
+        mut st3,
+        root.grant_id,
+        "org:mini-app",
+        "org:sub-agent",
+        ["ce://market"],
+        [PeerRight.Read],
+        1800,
+        NOW_BASE + 10,
+    )?
+    let j4 = encode_state_json(st3)
+    let st4 = decode_state_json(j4)?
+    assert(st4.grants.len() == 2)
+
+    // 4. Authorize attenuated child grant after reload
+    let child_opt = lookup_grant(st4, child.grant_id)
+    assert(child_opt.is_some())
+    let dec = authorize_peer_access(st4, child_opt, "org:sub-agent", "org:ce-core", "ce://market", PeerRight.Read, NOW_BASE + 20)?
+    assert(dec.allowed)
+
+    // 5. Revoke root -> cascades to child, save & reload, verify child is RevokedGrant
+    let rev_cnt = revoke_peer_grant(mut st4, "org:ce-core", root.grant_id)?
+    assert(rev_cnt == 2)
+    let j5 = encode_state_json(st4)
+    let st5 = decode_state_json(j5)?
+    assert(st5.revoked_ids.len() == 2)
+
+    let rev_child_opt = lookup_grant(st5, child.grant_id)
+    let after_rev = try {
+        authorize_peer_access(st5, rev_child_opt, "org:sub-agent", "org:ce-core", "ce://market", PeerRight.Read, NOW_BASE + 25)?
+    }
+    if after_rev is .Err(e) {
+        assert(e == OrgError.RevokedGrant)
+    } else {
+        assert(false)
+    }
+
+    // 6. Corrupt JSON and schema mismatch fail closed with StateCorrupt; empty whitespace returns fresh state
+    let empty_ok = decode_state_json("   \n")?
+    assert(empty_ok.orgs.is_empty())
+    assert(empty_ok.schema == ORG_CONNECT_SCHEMA)
+
+    let corrupt = try { decode_state_json("{not-valid-json")? }
+    if corrupt is .Err(e) {
+        assert(e == OrgError.StateCorrupt)
+    } else {
+        assert(false)
+    }
+    let wrong_schema = try {
+        decode_state_json("{\"schema\":\"wrong.schema@9\",\"orgs\":[],\"grants\":[],\"revoked_ids\":[],\"next_grant_seq\":1}")?
+    }
+    if wrong_schema is .Err(e) {
+        assert(e == OrgError.StateCorrupt)
+    } else {
+        assert(false)
+    }
+}

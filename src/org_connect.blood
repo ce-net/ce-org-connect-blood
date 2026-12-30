@@ -23,6 +23,7 @@ pub enum OrgError {
     OrgNotFound,
     GrantNotFound,
     DuplicateOrg,
+    StateCorrupt,
 }
 
 @derive(std.Json, Eq, Copy)
@@ -184,6 +185,7 @@ pub fn error_name(e: OrgError) -> str {
         .OrgNotFound => "OrgNotFound",
         .GrantNotFound => "GrantNotFound",
         .DuplicateOrg => "DuplicateOrg",
+        .StateCorrupt => "StateCorrupt",
     }
 }
 
@@ -541,6 +543,26 @@ pub fn new_org_connect_state() -> OrgConnectState {
         revoked_ids: [],
         next_grant_seq: 1,
     }
+}
+
+/// Encodes `OrgConnectState` to canonical JSON for durable multi-process persistence.
+pub fn encode_state_json(st: OrgConnectState) -> str {
+    std.json.encode(st)
+}
+
+/// Decodes and validates `OrgConnectState` from JSON, failing closed on corruption or schema mismatch.
+pub fn decode_state_json(raw: str) -> OrgConnectState fails { OrgError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return new_org_connect_state()
+    }
+    let st = std.json.decode<OrgConnectState>(trimmed) catch {
+        std.json.Bad { .. } => fail .StateCorrupt,
+    }
+    if st.schema != ORG_CONNECT_SCHEMA {
+        fail .StateCorrupt
+    }
+    st
 }
 
 /// Deterministically creates a sovereign organization identity (`org:<slug>`).
