@@ -1,0 +1,11 @@
+{
+  "id": "cell:ce.installer@1.0.0",
+  "name": "installer",
+  "version": "1.0.0",
+  "license": "MIT OR Apache-2.0",
+  "kind": "trana.content.provider@1",
+  "ce_uri": "ce://installer",
+  "owner": "org:ce-net",
+  "description": "Zero-root 2-command universal installer kit (up.sh + ce-cap-init), portable AI-agent capability hosting skill, and Pure Blood 0.0.26 ce.org_connect sovereign org peering core.",
+  "capabilities": ["trana.content:read", "ce.installer:read", "ce.org_connect:bundle"]
+}

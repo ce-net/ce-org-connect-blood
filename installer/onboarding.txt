@@ -1,0 +1,29 @@
+CE-Net 2-Command Onboarding (ce://installer/onboarding.txt)
+Protocol: TRANA-CAP-CONTENT-1.0 | License: MIT OR Apache-2.0
+
+1. INSTALL (zero root; --cap-only works on Alpine/BusyBox with NO python3/openssl)
+   sh up.sh --cap-only
+   (Full mode adds optional SHA-256 binary fetch + MCP probe: sh up.sh)
+   Installs: ~/.local/bin/ce-cap-init, ~/.local/bin/ce-cap-validate,
+             SKILL.md in ~/.{agents,gemini,claude,codex,config/opencode}/skills/
+
+2. SCAFFOLD & VALIDATE (<1s, zero python3/jq/openssl)
+   export PATH="$HOME/.local/bin:$PATH"
+   ce-cap-init demo-lab --org acme-corp
+   ce-cap-validate ./demo-lab
+
+3. REQUIRED CAPABILITY FILES
+   .well-known/ce-capability.json -> schema, protocol, kind, provider_id, ce_uri, owner, catalog_path, required_cap
+   .cell/dna.json                 -> id (cell:<org>.<slug>@<ver>), name, version, ce_uri, capabilities
+   api/trana/catalog              -> ok=true, protocol=TRANA-CAP-CONTENT-1.0, provider_id, ce_uri, items[]
+
+4. SECURITY RULES (FAIL-CLOSED)
+   - Pure ce://<slug> URIs only; zero :7780, 127.0.0.1, http://, or .. leaks.
+   - Zero secrets (sk-proj-, ghp_, AKIA, private keys, JWTs).
+   - 4 hardware passkey locks: Pay, SignLegal, PermanentDelete, ExternalSend -> ce://approve.
+
+5. DEPLOY, REGISTER & PROBE
+   ce-scale up && ce-scale-deploy demo-lab ./demo-lab && ce-scale-deploy verify demo-lab
+   ce-open ce://demo-lab | ce://installer | ce://trana | ce://market
+   MCP console probe: https://ce-net.com/mcp
+   Dynamic register: POST /api/capabilities/register (header X-Trana-Grant, Right.MediaPublish)

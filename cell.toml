@@ -1,0 +1,8 @@
+name = "ce.org_connect"
+version = "1.0.0"
+ce_uri = "ce://installer"
+runtime = "blood"
+license = "MIT OR Apache-2.0"
+
+[api]
+cli_commands = ["help", "version", "self-check", "create-org", "register-cap", "peer-grant", "attenuate", "revoke", "authorize", "bundle"]

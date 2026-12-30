@@ -1,0 +1,274 @@
+namespace ce_org_connect
+
+priv const KEY_ACME: str = "0123456789abcdef0123456789abcdef"
+priv const KEY_BETA: str = "fedcba9876543210fedcba9876543210"
+priv const KEY_GAMMA: str = "aaaaaaaaaaaaaaaa1111111111111111"
+priv const NOW_BASE: u64 = 1798589000
+
+priv fn setup_two_orgs() -> OrgConnectState fails { OrgError } {
+    let st = new_org_connect_state()
+    let _ = create_org(mut st, "acme-corp", "Acme Corp", KEY_ACME, OrgScope.OrgInternal, ["ce://acme-lab", "ce://acme-docs"], NOW_BASE)?
+    let _ = create_org(mut st, "beta-labs", "Beta Labs", KEY_BETA, OrgScope.OrgInternal, ["ce://beta-sim"], NOW_BASE)?
+    st
+}
+
+test "deterministic sovereign org creation and duplicate denial" {
+    let st1 = new_org_connect_state()
+    let st2 = new_org_connect_state()
+    let o1 = create_org(mut st1, "acme-corp", "Acme Corp", KEY_ACME, OrgScope.OrgInternal, ["ce://acme-lab"], NOW_BASE)?
+    let o2 = create_org(mut st2, "acme-corp", "Acme Corp", KEY_ACME, OrgScope.OrgInternal, ["ce://acme-lab"], NOW_BASE)?
+    assert(o1.org_id == "org:acme-corp")
+    assert(o1.did.starts_with("did:ce:org:"))
+    assert(o1.did == o2.did)
+    assert(o1.identity_cid == o2.identity_cid)
+
+    let dup = try {
+        create_org(mut st1, "acme-corp", "Acme Clone", KEY_BETA, OrgScope.OrgInternal, [], NOW_BASE)?
+    }
+    if dup is .Err(e) {
+        assert(e == OrgError.DuplicateOrg)
+    } else {
+        assert(false)
+    }
+}
+
+test "slug uri secret and loopback guards fail closed" {
+    assert(validate_slug("demo-lab")? == "demo-lab")
+    assert(validate_ce_uri("ce://demo-lab")? == "ce://demo-lab")
+
+    let bad_slug_1 = try { validate_slug("ab")? }
+    assert(bad_slug_1.is_err())
+    let bad_slug_2 = try { validate_slug("bad--slug")? }
+    assert(bad_slug_2.is_err())
+    let bad_slug_3 = try { validate_slug("trailing-")? }
+    assert(bad_slug_3.is_err())
+    let bad_slug_4 = try { validate_slug("UpperCase")? }
+    assert(bad_slug_4.is_err())
+
+    let loop1 = try { validate_ce_uri("http://127.0.0.1:7780/ce/demo")? }
+    if loop1 is .Err(e) {
+        assert(e == OrgError.LoopbackForbidden)
+    } else {
+        assert(false)
+    }
+    let loop2 = try { validate_ce_uri("ce://localhost")? }
+    if loop2 is .Err(e) {
+        assert(e == OrgError.LoopbackForbidden)
+    } else {
+        assert(false)
+    }
+    let loop3 = try { validate_ce_uri("https://example.com")? }
+    if loop3 is .Err(e) {
+        assert(e == OrgError.LoopbackForbidden)
+    } else {
+        assert(false)
+    }
+    let trav = try { validate_ce_uri("ce://acme/../etc/passwd")? }
+    if trav is .Err(e) {
+        assert(e == OrgError.LoopbackForbidden)
+    } else {
+        assert(false)
+    }
+
+    let st = new_org_connect_state()
+    let sec1 = try { create_org(mut st, "leak-org", "Org sk-proj-1234567890", KEY_ACME, OrgScope.OrgInternal, [], NOW_BASE)? }
+    if sec1 is .Err(e) {
+        assert(e == OrgError.SecretRejected)
+    } else {
+        assert(false)
+    }
+    let sec2 = try { create_org(mut st, "tok-org", "Org ghp_abcdefghij", KEY_ACME, OrgScope.OrgInternal, [], NOW_BASE)? }
+    if sec2 is .Err(e) {
+        assert(e == OrgError.SecretRejected)
+    } else {
+        assert(false)
+    }
+    let sec3 = try { create_org(mut st, "pem-org", "-----BEGIN PRIVATE KEY-----", KEY_ACME, OrgScope.OrgInternal, [], NOW_BASE)? }
+    if sec3 is .Err(e) {
+        assert(e == OrgError.SecretRejected)
+    } else {
+        assert(false)
+    }
+}
+
+test "cross-org peer grant issue authorize and isolation" {
+    let st = setup_two_orgs()?
+    let _ = create_org(mut st, "gamma-io", "Gamma IO", KEY_GAMMA, OrgScope.OrgInternal, ["ce://gamma-app"], NOW_BASE)?
+
+    // Cannot grant access to another org's capability
+    let hijack = try { issue_peer_grant(mut st, "org:acme-corp", "org:beta-labs", ["ce://beta-sim"], [PeerRight.Read], 3600, NOW_BASE)? }
+    if hijack is .Err(e) {
+        assert(e == OrgError.CrossOrgDenied)
+    } else {
+        assert(false)
+    }
+
+    // Valid scoped grant from acme to beta for ce://acme-lab with Read + Catalog
+    let grant = issue_peer_grant(mut st, "org:acme-corp", "org:beta-labs", ["ce://acme-lab"], [PeerRight.Read, PeerRight.Catalog], 3600, NOW_BASE)?
+    assert(grant.grant_id.starts_with("opg-"))
+    assert(grant.grant_cid.starts_with("cid:opg-"))
+
+    // Authorized call succeeds
+    let ok = authorize_peer_access(st, .Some(grant.clone()), "org:beta-labs", "org:acme-corp", "ce://acme-lab", PeerRight.Read, NOW_BASE + 10)?
+    assert(ok.allowed)
+    assert(ok.decision_cid.starts_with("cid:auth-"))
+
+    // Missing grant fails closed
+    let missing = try { authorize_peer_access(st, .None, "org:beta-labs", "org:acme-corp", "ce://acme-lab", PeerRight.Read, NOW_BASE + 10)? }
+    if missing is .Err(e) {
+        assert(e == OrgError.MissingGrant)
+    } else {
+        assert(false)
+    }
+
+    // Wrong caller org fails closed
+    let wrong_caller = try { authorize_peer_access(st, .Some(grant.clone()), "org:gamma-io", "org:acme-corp", "ce://acme-lab", PeerRight.Read, NOW_BASE + 10)? }
+    if wrong_caller is .Err(e) {
+        assert(e == OrgError.CrossOrgDenied)
+    } else {
+        assert(false)
+    }
+
+    // Unlisted capability fails closed even on same issuer org
+    let unlisted_cap = try { authorize_peer_access(st, .Some(grant.clone()), "org:beta-labs", "org:acme-corp", "ce://acme-docs", PeerRight.Read, NOW_BASE + 10)? }
+    if unlisted_cap is .Err(e) {
+        assert(e == OrgError.CrossOrgDenied)
+    } else {
+        assert(false)
+    }
+
+    // Unlisted right fails closed with EscalationDenied
+    let bad_right = try { authorize_peer_access(st, .Some(grant.clone()), "org:beta-labs", "org:acme-corp", "ce://acme-lab", PeerRight.Publish, NOW_BASE + 10)? }
+    if bad_right is .Err(e) {
+        assert(e == OrgError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+
+    // Expired grant fails closed
+    let expired = try { authorize_peer_access(st, .Some(grant.clone()), "org:beta-labs", "org:acme-corp", "ce://acme-lab", PeerRight.Read, NOW_BASE + 3600)? }
+    if expired is .Err(e) {
+        assert(e == OrgError.ExpiredGrant)
+    } else {
+        assert(false)
+    }
+}
+
+test "attenuation rejects widening and cascading revocation kills children" {
+    let st = setup_two_orgs()?
+    let _ = create_org(mut st, "gamma-io", "Gamma IO", KEY_GAMMA, OrgScope.OrgInternal, [], NOW_BASE)?
+
+    let root = issue_peer_grant(
+        mut st,
+        "org:acme-corp",
+        "org:beta-labs",
+        ["ce://acme-lab", "ce://acme-docs"],
+        [PeerRight.Read, PeerRight.Catalog, PeerRight.Delegate],
+        7200,
+        NOW_BASE,
+    )?
+
+    // Wider cap rejected
+    let w_cap = try { attenuate_peer_grant(mut st, root.grant_id, "org:beta-labs", "org:gamma-io", ["ce://beta-sim"], [PeerRight.Read], 1800, NOW_BASE + 10)? }
+    if w_cap is .Err(e) {
+        assert(e == OrgError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+
+    // Wider right rejected
+    let w_right = try { attenuate_peer_grant(mut st, root.grant_id, "org:beta-labs", "org:gamma-io", ["ce://acme-lab"], [PeerRight.Publish], 1800, NOW_BASE + 10)? }
+    if w_right is .Err(e) {
+        assert(e == OrgError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+
+    // Longer TTL rejected
+    let w_ttl = try { attenuate_peer_grant(mut st, root.grant_id, "org:beta-labs", "org:gamma-io", ["ce://acme-lab"], [PeerRight.Read], 9000, NOW_BASE + 10)? }
+    if w_ttl is .Err(e) {
+        assert(e == OrgError.EscalationDenied)
+    } else {
+        assert(false)
+    }
+
+    // Valid attenuated child grant succeeds
+    let child = attenuate_peer_grant(mut st, root.grant_id, "org:beta-labs", "org:gamma-io", ["ce://acme-lab"], [PeerRight.Read], 1800, NOW_BASE + 10)?
+    assert(child.depth == 1)
+    assert(child.parent_grant_id == root.grant_id)
+
+    let child_ok = authorize_peer_access(st, .Some(child.clone()), "org:gamma-io", "org:acme-corp", "ce://acme-lab", PeerRight.Read, NOW_BASE + 20)?
+    assert(child_ok.allowed)
+
+    // Unrelated org cannot revoke
+    let bad_rev = try { revoke_peer_grant(mut st, "org:gamma-io", root.grant_id)? }
+    if bad_rev is .Err(e) {
+        assert(e == OrgError.CrossOrgDenied)
+    } else {
+        assert(false)
+    }
+
+    // Issuer revokes root -> cascades to child immediately
+    let count = revoke_peer_grant(mut st, "org:acme-corp", root.grant_id)?
+    assert(count == 2)
+
+    let after_child = try { authorize_peer_access(st, .Some(child.clone()), "org:gamma-io", "org:acme-corp", "ce://acme-lab", PeerRight.Read, NOW_BASE + 20)? }
+    if after_child is .Err(e) {
+        assert(e == OrgError.RevokedGrant)
+    } else {
+        assert(false)
+    }
+}
+
+test "starter bundle emits valid trana cap content manifest and rejects secrets" {
+    let b = build_starter_bundle(BundleSpec {
+        slug: "demo-lab",
+        org_slug: "acme-corp",
+        title: "Demo Lab",
+        kind: "labs",
+        version: "1.0.0",
+    })?
+    assert(b.ce_uri == "ce://demo-lab")
+    assert(b.org_id == "org:acme-corp")
+    assert(b.manifest.protocol == TRANA_CONTENT_PROTOCOL)
+    assert(b.manifest.schema == CAP_MANIFEST_SCHEMA)
+    assert(b.manifest.ce_uri == "ce://demo-lab")
+    assert(b.manifest.catalog_path == "/api/trana/catalog")
+    assert(b.dna.id == "cell:acme-corp.demo-lab@1.0.0")
+    assert(b.catalog.ok)
+    assert(b.catalog.items.len() == 1)
+    assert(b.market_bundle.owner == "org:acme-corp")
+    assert(b.bundle_cid.starts_with("cid:bnd-"))
+
+    let enc = std.json.encode(b)
+    assert(enc.contains("TRANA-CAP-CONTENT-1.0"))
+    assert(!enc.contains("127.0.0.1"))
+    assert(!enc.contains("http://"))
+
+    let bad = try {
+        build_starter_bundle(BundleSpec {
+            slug: "demo-lab",
+            org_slug: "acme-corp",
+            title: "Demo sk-secret999",
+            kind: "labs",
+            version: "1.0.0",
+        })?
+    }
+    if bad is .Err(e) {
+        assert(e == OrgError.SecretRejected)
+    } else {
+        assert(false)
+    }
+}
+
+test "register_org_cap rejects cross-org collision" {
+    let st = setup_two_orgs()?
+    let clash = try { register_org_cap(mut st, "org:beta-labs", "ce://acme-lab")? }
+    if clash is .Err(e) {
+        assert(e == OrgError.CrossOrgDenied)
+    } else {
+        assert(false)
+    }
+    let added = register_org_cap(mut st, "org:beta-labs", "ce://beta-twin")?
+    assert(added.starter_caps.len() == 2)
+}

@@ -1,0 +1,968 @@
+namespace ce_org_connect
+
+pub const ORG_CONNECT_VERSION: str = "1.0.0"
+pub const ORG_CONNECT_SCHEMA: str = "ce.org_connect.state@1"
+pub const CAP_MANIFEST_SCHEMA: str = "ce.capability.manifest@1"
+pub const TRANA_CONTENT_PROTOCOL: str = "TRANA-CAP-CONTENT-1.0"
+pub const TRANA_PROVIDER_KIND: str = "trana.content.provider@1"
+pub const MARKET_BUNDLE_SCHEMA: str = "ce.market.bundle@1"
+pub const MAX_DELEGATION_DEPTH: u64 = 5
+pub const MAX_TTL_S: u64 = 31536000
+
+@derive(std.Json, Eq, Copy)
+pub enum OrgError {
+    InvalidSlug,
+    InvalidInput,
+    SecretRejected,
+    LoopbackForbidden,
+    CrossOrgDenied,
+    EscalationDenied,
+    MissingGrant,
+    ExpiredGrant,
+    RevokedGrant,
+    OrgNotFound,
+    GrantNotFound,
+    DuplicateOrg,
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum OrgScope {
+    PublicOpenSource,
+    OrgInternal,
+    DevicePrivate,
+}
+
+@derive(std.Json, Eq, Copy)
+pub enum PeerRight {
+    Read,
+    Catalog,
+    Embed,
+    Invoke,
+    Delegate,
+    Publish,
+    Admin,
+}
+
+@derive(std.Json)
+pub struct OrgIdentity {
+    pub org_id: str,
+    pub slug: str,
+    pub display_name: str,
+    pub owner_key_fp: str,
+    pub did: str,
+    pub scope: OrgScope,
+    pub created_at_s: u64,
+    pub starter_caps: Vec<str>,
+    pub identity_cid: str,
+}
+
+@derive(std.Json)
+pub struct OrgPeerGrant {
+    pub grant_id: str,
+    pub issuer_org: str,
+    pub subject_org: str,
+    pub allowed_caps: Vec<str>,
+    pub rights: Vec<PeerRight>,
+    pub issued_at_s: u64,
+    pub expires_at_s: u64,
+    pub parent_grant_id: str,
+    pub depth: u64,
+    pub revoked: bool,
+    pub grant_cid: str,
+}
+
+@derive(std.Json)
+pub struct OrgConnectState {
+    pub schema: str,
+    pub orgs: Vec<OrgIdentity>,
+    pub grants: Vec<OrgPeerGrant>,
+    pub revoked_ids: Vec<str>,
+    pub next_grant_seq: u64,
+}
+
+@derive(std.Json)
+pub struct AuthDecision {
+    pub allowed: bool,
+    pub grant_id: str,
+    pub issuer_org: str,
+    pub subject_org: str,
+    pub ce_uri: str,
+    pub right: str,
+    pub decision_cid: str,
+}
+
+@derive(std.Json)
+pub struct CapabilityManifest {
+    pub schema: str,
+    pub protocol: str,
+    pub kind: str,
+    pub provider_id: str,
+    pub ce_uri: str,
+    pub title: str,
+    pub owner: str,
+    pub catalog_path: str,
+    pub embed_supported: bool,
+    pub languages: Vec<str>,
+    pub required_cap: str,
+}
+
+@derive(std.Json)
+pub struct CellDna {
+    pub id: str,
+    pub name: str,
+    pub version: str,
+    pub kind: str,
+    pub ce_uri: str,
+    pub description: str,
+    pub capabilities: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct CatalogItem {
+    pub id: str,
+    pub title: str,
+    pub domain: str,
+    pub ce_uri: str,
+    pub host_cap: str,
+    pub kind: str,
+}
+
+@derive(std.Json)
+pub struct TranaCatalog {
+    pub ok: bool,
+    pub protocol: str,
+    pub provider_id: str,
+    pub ce_uri: str,
+    pub kind: str,
+    pub items: Vec<CatalogItem>,
+}
+
+@derive(std.Json)
+pub struct MarketBundleDescriptor {
+    pub schema: str,
+    pub bundle_id: str,
+    pub title: str,
+    pub version: str,
+    pub owner: str,
+    pub visibility: OrgScope,
+    pub ce_uri: str,
+    pub capabilities: Vec<str>,
+    pub required_rights: Vec<PeerRight>,
+}
+
+@derive(std.Json)
+pub struct BundleSpec {
+    pub slug: str,
+    pub org_slug: str,
+    pub title: str,
+    pub kind: str,
+    pub version: str,
+}
+
+@derive(std.Json)
+pub struct StarterBundle {
+    pub ce_uri: str,
+    pub org_id: str,
+    pub bundle_cid: str,
+    pub manifest: CapabilityManifest,
+    pub dna: CellDna,
+    pub catalog: TranaCatalog,
+    pub market_bundle: MarketBundleDescriptor,
+}
+
+pub fn error_name(e: OrgError) -> str {
+    match e {
+        .InvalidSlug => "InvalidSlug",
+        .InvalidInput => "InvalidInput",
+        .SecretRejected => "SecretRejected",
+        .LoopbackForbidden => "LoopbackForbidden",
+        .CrossOrgDenied => "CrossOrgDenied",
+        .EscalationDenied => "EscalationDenied",
+        .MissingGrant => "MissingGrant",
+        .ExpiredGrant => "ExpiredGrant",
+        .RevokedGrant => "RevokedGrant",
+        .OrgNotFound => "OrgNotFound",
+        .GrantNotFound => "GrantNotFound",
+        .DuplicateOrg => "DuplicateOrg",
+    }
+}
+
+pub fn right_name(r: PeerRight) -> str {
+    match r {
+        .Read => "read",
+        .Catalog => "catalog",
+        .Embed => "embed",
+        .Invoke => "invoke",
+        .Delegate => "delegate",
+        .Publish => "publish",
+        .Admin => "admin",
+    }
+}
+
+pub fn parse_right(raw: str) -> Option<PeerRight> {
+    let low = ascii_lower(raw.trim())
+    match low {
+        "read" => .Some(PeerRight.Read),
+        "catalog" => .Some(PeerRight.Catalog),
+        "embed" => .Some(PeerRight.Embed),
+        "invoke" => .Some(PeerRight.Invoke),
+        "delegate" => .Some(PeerRight.Delegate),
+        "publish" => .Some(PeerRight.Publish),
+        "admin" => .Some(PeerRight.Admin),
+        _ => .None,
+    }
+}
+
+pub fn parse_scope(raw: str) -> Option<OrgScope> {
+    let low = ascii_lower(raw.trim())
+    match low {
+        "publicopensource" => .Some(OrgScope.PublicOpenSource),
+        "public" => .Some(OrgScope.PublicOpenSource),
+        "orginternal" => .Some(OrgScope.OrgInternal),
+        "org" => .Some(OrgScope.OrgInternal),
+        "internal" => .Some(OrgScope.OrgInternal),
+        "deviceprivate" => .Some(OrgScope.DevicePrivate),
+        "private" => .Some(OrgScope.DevicePrivate),
+        _ => .None,
+    }
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10 { 48 + n } else { 87 + n }
+}
+
+pub fn blake3_hex_str(s: str, num_bytes: u64) -> str {
+    let raw = std.bytes.of_str(s)
+    let digest = std.hash.blake3(raw.view_of())
+    let limit = if num_bytes > 32 { 32 } else { num_bytes }
+    let out = std.bytes.Bytes.with_capacity(limit * 2)
+    for i in 0..limit {
+        let b = digest[i]
+        out.push_byte(hex_nibble(b >> 4))
+        out.push_byte(hex_nibble(b & 15))
+    }
+    out.to_str() catch { std.Malformed { .. } => "0000000000000000" }
+}
+
+priv fn is_lower_alpha(b: u8) -> bool {
+    b >= 97 && b <= 122
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_hex_char(b: u8) -> bool {
+    is_digit(b) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70)
+}
+
+priv fn is_slug_body(b: u8) -> bool {
+    is_lower_alpha(b) || is_digit(b) || b == 45
+}
+
+priv fn has_ctl_or_space(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b <= 32 || b == 127 {
+            return true
+        }
+    }
+    false
+}
+
+/// Fail-closed secret detector covering common API key, token, private key, and JWT patterns.
+pub fn contains_secret(raw: str) -> bool {
+    let low = ascii_lower(raw)
+    if low.contains("sk-") || low.contains("ghp_") || low.contains("github_pat_") {
+        return true
+    }
+    if low.contains("akia") || low.contains("xoxb-") || low.contains("xoxp-") {
+        return true
+    }
+    if low.contains("begin private key") || low.contains("begin rsa private key") || low.contains("begin openssh private key") {
+        return true
+    }
+    if low.contains("-----begin ") || low.contains("ce_tok_") || low.contains("eyjhbg") {
+        return true
+    }
+    if low.contains("password=") || low.contains("secret=") || low.contains("api_key=") || low.contains("apikey=") {
+        return true
+    }
+    if low.contains("bearer ") || low.contains("access_token=") || low.contains("private_key=") {
+        return true
+    }
+    false
+}
+
+/// Fail-closed detector for loopback hosts, HTTP schemes, unsafe schemes, and traversal sequences.
+pub fn has_loopback_or_unsafe(raw: str) -> bool {
+    let low = ascii_lower(raw)
+    if low.contains("http://") || low.contains("https://") || low.contains("ws://") || low.contains("wss://") {
+        return true
+    }
+    if low.contains("javascript:") || low.contains("file:") || low.contains("data:") || low.contains("ftp:") {
+        return true
+    }
+    if low.contains("127.0.0.1") || low.contains("localhost") || low.contains("::1") || low.contains("0.0.0.0") {
+        return true
+    }
+    if low.contains("..") || low.contains("%2e") || low.contains("%5c") || low.contains("\\") || low.contains("%00") {
+        return true
+    }
+    false
+}
+
+/// Validates slugs against `^[a-z][a-z0-9-]{2,39}$` with no `--` and no trailing `-`.
+pub fn validate_slug(raw: str) -> str fails { OrgError } {
+    let s = raw.trim()
+    if contains_secret(s) {
+        fail .SecretRejected
+    }
+    if has_loopback_or_unsafe(s) {
+        fail .LoopbackForbidden
+    }
+    let n = s.len()
+    if n < 3 || n > 40 || has_ctl_or_space(s) {
+        fail .InvalidSlug
+    }
+    if !is_lower_alpha(s.byte(0)) || s.byte(n - 1) == 45 {
+        fail .InvalidSlug
+    }
+    if s.contains("--") {
+        fail .InvalidSlug
+    }
+    for i in 0..n {
+        if !is_slug_body(s.byte(i)) {
+            fail .InvalidSlug
+        }
+    }
+    s.clone()
+}
+
+/// Validates pure `ce://<slug>` capability URIs fail-closed.
+pub fn validate_ce_uri(raw: str) -> str fails { OrgError } {
+    let u = raw.trim()
+    if contains_secret(u) {
+        fail .SecretRejected
+    }
+    if has_loopback_or_unsafe(u) {
+        fail .LoopbackForbidden
+    }
+    if !u.starts_with("ce://") || has_ctl_or_space(u) {
+        fail .LoopbackForbidden
+    }
+    let rest = u[5..u.len()].clone()
+    if rest.contains("/") || rest.contains(":") || rest.contains("?") || rest.contains("#") || rest.contains("@") || rest.contains("*") {
+        fail .InvalidSlug
+    }
+    let slug = validate_slug(rest)?
+    "ce://$slug"
+}
+
+/// Validates canonical `org:<slug>` identity references fail-closed.
+pub fn validate_org_id(raw: str) -> str fails { OrgError } {
+    let o = raw.trim()
+    if contains_secret(o) {
+        fail .SecretRejected
+    }
+    if has_loopback_or_unsafe(o) {
+        fail .LoopbackForbidden
+    }
+    if !o.starts_with("org:") {
+        fail .InvalidInput
+    }
+    let slug = validate_slug(o[4..o.len()].clone())?
+    "org:$slug"
+}
+
+/// Validates lowercase/uppercase hex owner public key fingerprint (16..128 hex chars).
+pub fn validate_owner_key_fp(raw: str) -> str fails { OrgError } {
+    let k = raw.trim()
+    if contains_secret(k) {
+        fail .SecretRejected
+    }
+    let n = k.len()
+    if n < 16 || n > 128 || has_ctl_or_space(k) {
+        fail .InvalidInput
+    }
+    for i in 0..n {
+        if !is_hex_char(k.byte(i)) {
+            fail .InvalidInput
+        }
+    }
+    ascii_lower(k)
+}
+
+priv fn validate_clean_text(raw: str, max_len: u64) -> str fails { OrgError } {
+    let t = raw.trim()
+    if contains_secret(t) {
+        fail .SecretRejected
+    }
+    if has_loopback_or_unsafe(t) {
+        fail .LoopbackForbidden
+    }
+    if t.is_empty() || t.len() > max_len {
+        fail .InvalidInput
+    }
+    if t.contains("\r") || t.contains("\n") {
+        fail .InvalidInput
+    }
+    t.clone()
+}
+
+priv fn validate_safe_version(raw: str) -> str fails { OrgError } {
+    let v = raw.trim()
+    if contains_secret(v) {
+        fail .SecretRejected
+    }
+    if v.is_empty() || v.len() > 24 || has_ctl_or_space(v) {
+        fail .InvalidInput
+    }
+    for i in 0..v.len() {
+        let b = v.byte(i)
+        if !(is_digit(b) || is_lower_alpha(b) || b == 46 || b == 45) {
+            fail .InvalidInput
+        }
+    }
+    v.clone()
+}
+
+priv fn vec_contains_str(xs: Vec<str>, needle: str) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn vec_contains_right(xs: Vec<PeerRight>, needle: PeerRight) -> bool {
+    for i in 0..xs.len() {
+        if xs[i] == needle {
+            return true
+        }
+    }
+    false
+}
+
+priv fn find_org_index(st: OrgConnectState, org_id: str) -> Option<u64> {
+    for i in 0..st.orgs.len() {
+        if st.orgs[i].org_id == org_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn find_grant_index(st: OrgConnectState, grant_id: str) -> Option<u64> {
+    for i in 0..st.grants.len() {
+        if st.grants[i].grant_id == grant_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn is_id_revoked(st: OrgConnectState, grant_id: str) -> bool {
+    if vec_contains_str(st.revoked_ids, grant_id) {
+        return true
+    }
+    if find_grant_index(st, grant_id) is .Some(idx) {
+        return st.grants[idx].revoked
+    }
+    false
+}
+
+priv fn dedup_valid_caps(raw_caps: Vec<str>) -> Vec<str> fails { OrgError } {
+    let out: Vec<str> = []
+    for i in 0..raw_caps.len() {
+        let clean = validate_ce_uri(raw_caps[i])?
+        if !vec_contains_str(out, clean) {
+            out.push(move clean)
+        }
+    }
+    out
+}
+
+priv fn dedup_rights(raw_rights: Vec<PeerRight>) -> Vec<PeerRight> {
+    let out: Vec<PeerRight> = []
+    for i in 0..raw_rights.len() {
+        let r = raw_rights[i]
+        if !vec_contains_right(out, r) {
+            out.push(r)
+        }
+    }
+    out
+}
+
+priv fn join_strs(xs: Vec<str>, sep: str) -> str {
+    std.text.join(xs, sep)
+}
+
+priv fn join_rights(xs: Vec<PeerRight>) -> str {
+    let names: Vec<str> = []
+    for i in 0..xs.len() {
+        names.push(right_name(xs[i]))
+    }
+    std.text.join(names, ",")
+}
+
+priv fn org_owns_cap(org: OrgIdentity, ce_uri: str) -> bool {
+    vec_contains_str(org.starter_caps, ce_uri)
+}
+
+priv fn cap_owned_by_other(st: OrgConnectState, org_id: str, ce_uri: str) -> bool {
+    for i in 0..st.orgs.len() {
+        if st.orgs[i].org_id != org_id && org_owns_cap(st.orgs[i], ce_uri) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn new_org_connect_state() -> OrgConnectState {
+    OrgConnectState {
+        schema: ORG_CONNECT_SCHEMA,
+        orgs: [],
+        grants: [],
+        revoked_ids: [],
+        next_grant_seq: 1,
+    }
+}
+
+/// Deterministically creates a sovereign organization identity (`org:<slug>`).
+pub fn create_org(
+    mut st: OrgConnectState,
+    slug: str,
+    display_name: str,
+    owner_key_fp: str,
+    scope: OrgScope,
+    starter_caps: Vec<str>,
+    now_s: u64,
+) -> OrgIdentity fails { OrgError } {
+    let clean_slug = validate_slug(slug)?
+    let clean_name = validate_clean_text(display_name, 100)?
+    let clean_key = validate_owner_key_fp(owner_key_fp)?
+    let org_id = "org:$clean_slug"
+    if find_org_index(st, org_id) is .Some(_) {
+        fail .DuplicateOrg
+    }
+    let clean_caps = dedup_valid_caps(starter_caps)?
+    for i in 0..clean_caps.len() {
+        if cap_owned_by_other(st, org_id, clean_caps[i]) {
+            fail .CrossOrgDenied
+        }
+    }
+    let did_hex = blake3_hex_str("ce-org-did-v1|$org_id|$clean_key", 16)
+    let did = "did:ce:org:$did_hex"
+    let caps_joined = join_strs(clean_caps, ",")
+    let cid_hex = blake3_hex_str("ce-org-cid-v1|$org_id|$did|$clean_name|$caps_joined", 16)
+    let ident = OrgIdentity {
+        org_id: move org_id,
+        slug: move clean_slug,
+        display_name: move clean_name,
+        owner_key_fp: move clean_key,
+        did: move did,
+        scope: scope,
+        created_at_s: now_s,
+        starter_caps: move clean_caps,
+        identity_cid: "cid:org-$cid_hex",
+    }
+    st.orgs.push(ident.clone())
+    ident
+}
+
+/// Registers an additional `ce://<slug>` capability under an existing organization.
+pub fn register_org_cap(
+    mut st: OrgConnectState,
+    org_id: str,
+    ce_uri: str,
+) -> OrgIdentity fails { OrgError } {
+    let clean_org = validate_org_id(org_id)?
+    let clean_uri = validate_ce_uri(ce_uri)?
+    let .Some(idx) = find_org_index(st, clean_org) else {
+        fail .OrgNotFound
+    }
+    if cap_owned_by_other(st, clean_org, clean_uri) {
+        fail .CrossOrgDenied
+    }
+    if !vec_contains_str(st.orgs[idx].starter_caps, clean_uri) {
+        st.orgs[idx].starter_caps.push(move clean_uri)
+        let caps_joined = join_strs(st.orgs[idx].starter_caps, ",")
+        let cid_hex = blake3_hex_str("ce-org-cid-v1|${st.orgs[idx].org_id}|${st.orgs[idx].did}|${st.orgs[idx].display_name}|$caps_joined", 16)
+        st.orgs[idx].identity_cid = "cid:org-$cid_hex"
+    }
+    st.orgs[idx].clone()
+}
+
+/// Issues a scoped, time-bounded cross-organization capability peer grant.
+pub fn issue_peer_grant(
+    mut st: OrgConnectState,
+    issuer_org: str,
+    subject_org: str,
+    allowed_caps: Vec<str>,
+    rights: Vec<PeerRight>,
+    ttl_s: u64,
+    now_s: u64,
+) -> OrgPeerGrant fails { OrgError } {
+    let clean_issuer = validate_org_id(issuer_org)?
+    let clean_subject = validate_org_id(subject_org)?
+    if clean_issuer == clean_subject {
+        fail .InvalidInput
+    }
+    if ttl_s == 0 || ttl_s > MAX_TTL_S {
+        fail .InvalidInput
+    }
+    let .Some(issuer_idx) = find_org_index(st, clean_issuer) else {
+        fail .OrgNotFound
+    }
+    if find_org_index(st, clean_subject) is .None {
+        fail .OrgNotFound
+    }
+    let clean_caps = dedup_valid_caps(allowed_caps)?
+    if clean_caps.is_empty() {
+        fail .InvalidInput
+    }
+    for i in 0..clean_caps.len() {
+        if !org_owns_cap(st.orgs[issuer_idx], clean_caps[i]) {
+            fail .CrossOrgDenied
+        }
+    }
+    let clean_rights = dedup_rights(rights)
+    if clean_rights.is_empty() {
+        fail .InvalidInput
+    }
+    let seq = st.next_grant_seq
+    st.next_grant_seq = seq + 1
+    let expires_at_s = now_s + ttl_s
+    let caps_joined = join_strs(clean_caps, ",")
+    let rights_joined = join_rights(clean_rights)
+    let id_hex = blake3_hex_str("ce-peer-grant-id|$seq|$clean_issuer|$clean_subject|$now_s", 8)
+    let grant_id = "opg-$id_hex"
+    let cid_hex = blake3_hex_str("ce-peer-grant-cid|$grant_id|$clean_issuer|$clean_subject|$caps_joined|$rights_joined|$expires_at_s|root|0", 16)
+    let grant = OrgPeerGrant {
+        grant_id: move grant_id,
+        issuer_org: move clean_issuer,
+        subject_org: move clean_subject,
+        allowed_caps: move clean_caps,
+        rights: move clean_rights,
+        issued_at_s: now_s,
+        expires_at_s: expires_at_s,
+        parent_grant_id: "",
+        depth: 0,
+        revoked: false,
+        grant_cid: "cid:opg-$cid_hex",
+    }
+    st.grants.push(grant.clone())
+    grant
+}
+
+/// Monotonically attenuates an existing peer grant for downstream org delegation.
+/// Any widened capability, right, TTL, or caller mismatch fails closed with `EscalationDenied` or `CrossOrgDenied`.
+pub fn attenuate_peer_grant(
+    mut st: OrgConnectState,
+    parent_grant_id: str,
+    caller_org: str,
+    new_subject_org: str,
+    allowed_caps: Vec<str>,
+    rights: Vec<PeerRight>,
+    ttl_s: u64,
+    now_s: u64,
+) -> OrgPeerGrant fails { OrgError } {
+    let clean_caller = validate_org_id(caller_org)?
+    let clean_subject = validate_org_id(new_subject_org)?
+    if ttl_s == 0 || ttl_s > MAX_TTL_S {
+        fail .InvalidInput
+    }
+    if find_org_index(st, clean_subject) is .None {
+        fail .OrgNotFound
+    }
+    let .Some(parent_idx) = find_grant_index(st, parent_grant_id.trim()) else {
+        fail .GrantNotFound
+    }
+    let parent = st.grants[parent_idx].clone()
+    check_chain_live(st, parent, now_s)?
+    if parent.subject_org != clean_caller {
+        fail .CrossOrgDenied
+    }
+    if !(vec_contains_right(parent.rights, PeerRight.Delegate) || vec_contains_right(parent.rights, PeerRight.Admin)) {
+        fail .EscalationDenied
+    }
+    if parent.depth >= MAX_DELEGATION_DEPTH {
+        fail .EscalationDenied
+    }
+    let expires_at_s = now_s + ttl_s
+    if expires_at_s > parent.expires_at_s {
+        fail .EscalationDenied
+    }
+    let clean_caps = dedup_valid_caps(allowed_caps)?
+    if clean_caps.is_empty() {
+        fail .InvalidInput
+    }
+    for i in 0..clean_caps.len() {
+        if !vec_contains_str(parent.allowed_caps, clean_caps[i]) {
+            fail .EscalationDenied
+        }
+    }
+    let clean_rights = dedup_rights(rights)
+    if clean_rights.is_empty() {
+        fail .InvalidInput
+    }
+    let parent_is_admin = vec_contains_right(parent.rights, PeerRight.Admin)
+    for i in 0..clean_rights.len() {
+        if !vec_contains_right(parent.rights, clean_rights[i]) && !parent_is_admin {
+            fail .EscalationDenied
+        }
+        if clean_rights[i] == PeerRight.Admin && !parent_is_admin {
+            fail .EscalationDenied
+        }
+    }
+    let seq = st.next_grant_seq
+    st.next_grant_seq = seq + 1
+    let depth = parent.depth + 1
+    let caps_joined = join_strs(clean_caps, ",")
+    let rights_joined = join_rights(clean_rights)
+    let id_hex = blake3_hex_str("ce-peer-grant-id|$seq|$clean_caller|$clean_subject|$now_s|${parent.grant_id}", 8)
+    let grant_id = "opg-$id_hex"
+    let cid_hex = blake3_hex_str("ce-peer-grant-cid|$grant_id|$clean_caller|$clean_subject|$caps_joined|$rights_joined|$expires_at_s|${parent.grant_id}|$depth", 16)
+    let grant = OrgPeerGrant {
+        grant_id: move grant_id,
+        issuer_org: move clean_caller,
+        subject_org: move clean_subject,
+        allowed_caps: move clean_caps,
+        rights: move clean_rights,
+        issued_at_s: now_s,
+        expires_at_s: expires_at_s,
+        parent_grant_id: parent.grant_id.clone(),
+        depth: depth,
+        revoked: false,
+        grant_cid: "cid:opg-$cid_hex",
+    }
+    st.grants.push(grant.clone())
+    grant
+}
+
+/// Verifies grant and full ancestor chain are neither revoked nor expired.
+priv fn check_chain_live(st: OrgConnectState, start: OrgPeerGrant, now_s: u64) -> () fails { OrgError } {
+    let cur = start.clone()
+    loop (steps: u64 = 0) {
+        if steps > MAX_DELEGATION_DEPTH + 2 {
+            fail .RevokedGrant
+        }
+        if cur.revoked || is_id_revoked(st, cur.grant_id) {
+            fail .RevokedGrant
+        }
+        if cur.expires_at_s == 0 || now_s >= cur.expires_at_s {
+            fail .ExpiredGrant
+        }
+        if cur.parent_grant_id.is_empty() {
+            return ()
+        }
+        let .Some(pidx) = find_grant_index(st, cur.parent_grant_id) else {
+            fail .RevokedGrant
+        }
+        cur = st.grants[pidx].clone()
+        continue(steps + 1)
+    }
+}
+
+priv fn find_root_issuer(st: OrgConnectState, start: OrgPeerGrant) -> str fails { OrgError } {
+    let cur = start.clone()
+    loop (steps: u64 = 0) {
+        if steps > MAX_DELEGATION_DEPTH + 2 {
+            fail .RevokedGrant
+        }
+        if cur.parent_grant_id.is_empty() {
+            return cur.issuer_org.clone()
+        }
+        let .Some(pidx) = find_grant_index(st, cur.parent_grant_id) else {
+            fail .RevokedGrant
+        }
+        cur = st.grants[pidx].clone()
+        continue(steps + 1)
+    }
+}
+
+/// Instantly revokes a peer grant and cascades revocation to every attenuated descendant.
+pub fn revoke_peer_grant(
+    mut st: OrgConnectState,
+    caller_org: str,
+    grant_id: str,
+) -> u64 fails { OrgError } {
+    let clean_caller = validate_org_id(caller_org)?
+    let .Some(root_idx) = find_grant_index(st, grant_id.trim()) else {
+        fail .GrantNotFound
+    }
+    let root_issuer = st.grants[root_idx].issuer_org.clone()
+    let root_subject = st.grants[root_idx].subject_org.clone()
+    let chain_owner = find_root_issuer(st, st.grants[root_idx]) catch {
+        OrgError.RevokedGrant => root_issuer.clone(),
+        e => fail e,
+    }
+    if clean_caller != root_issuer && clean_caller != root_subject && clean_caller != chain_owner {
+        fail .CrossOrgDenied
+    }
+    let queue: Vec<str> = [st.grants[root_idx].grant_id.clone()]
+    let revoked_count: u64 = 0
+    loop (cursor: u64 = 0) {
+        if cursor >= queue.len() {
+            break
+        }
+        let target_id = queue[cursor].clone()
+        if !vec_contains_str(st.revoked_ids, target_id) {
+            st.revoked_ids.push(target_id.clone())
+        }
+        for i in 0..st.grants.len() {
+            if st.grants[i].grant_id == target_id && !st.grants[i].revoked {
+                st.grants[i].revoked = true
+                revoked_count += 1
+            }
+            if st.grants[i].parent_grant_id == target_id && !vec_contains_str(queue, st.grants[i].grant_id) {
+                queue.push(st.grants[i].grant_id.clone())
+            }
+        }
+        continue(cursor + 1)
+    }
+    revoked_count
+}
+
+/// Finds a grant by ID without exposing unvalidated lookups.
+pub fn lookup_grant(st: OrgConnectState, grant_id: str) -> Option<OrgPeerGrant> {
+    if find_grant_index(st, grant_id.trim()) is .Some(idx) {
+        return .Some(st.grants[idx].clone())
+    }
+    .None
+}
+
+/// Default-deny cross-organization capability authorization check.
+pub fn authorize_peer_access(
+    st: OrgConnectState,
+    grant_opt: Option<OrgPeerGrant>,
+    caller_org: str,
+    target_org: str,
+    ce_uri: str,
+    required_right: PeerRight,
+    now_s: u64,
+) -> AuthDecision fails { OrgError } {
+    let .Some(grant) = grant_opt else {
+        fail .MissingGrant
+    }
+    let clean_caller = validate_org_id(caller_org)?
+    let clean_target = validate_org_id(target_org)?
+    let clean_uri = validate_ce_uri(ce_uri)?
+    check_chain_live(st, grant, now_s)?
+    if grant.subject_org != clean_caller {
+        fail .CrossOrgDenied
+    }
+    let root_issuer = find_root_issuer(st, grant)?
+    if root_issuer != clean_target {
+        fail .CrossOrgDenied
+    }
+    let .Some(tidx) = find_org_index(st, clean_target) else {
+        fail .OrgNotFound
+    }
+    if !org_owns_cap(st.orgs[tidx], clean_uri) {
+        fail .CrossOrgDenied
+    }
+    if !vec_contains_str(grant.allowed_caps, clean_uri) {
+        fail .CrossOrgDenied
+    }
+    if !(vec_contains_right(grant.rights, required_right) || vec_contains_right(grant.rights, PeerRight.Admin)) {
+        fail .EscalationDenied
+    }
+    let rname = right_name(required_right)
+    let dhex = blake3_hex_str("ce-auth-ok|${grant.grant_id}|$clean_caller|$clean_target|$clean_uri|$rname|$now_s", 16)
+    AuthDecision {
+        allowed: true,
+        grant_id: grant.grant_id.clone(),
+        issuer_org: grant.issuer_org.clone(),
+        subject_org: move clean_caller,
+        ce_uri: move clean_uri,
+        right: move rname,
+        decision_cid: "cid:auth-$dhex",
+    }
+}
+
+/// Generates a complete `TRANA-CAP-CONTENT-1.0` + `.cell/dna.json` + `ce://market` starter bundle descriptor.
+pub fn build_starter_bundle(spec: BundleSpec) -> StarterBundle fails { OrgError } {
+    let clean_slug = validate_slug(spec.slug)?
+    let clean_org = validate_slug(spec.org_slug)?
+    let clean_title = validate_clean_text(spec.title, 120)?
+    let clean_kind = validate_slug(spec.kind)?
+    let clean_ver = validate_safe_version(spec.version)?
+    let ce_uri = "ce://$clean_slug"
+    let org_id = "org:$clean_org"
+    let manifest = CapabilityManifest {
+        schema: CAP_MANIFEST_SCHEMA,
+        protocol: TRANA_CONTENT_PROTOCOL,
+        kind: TRANA_PROVIDER_KIND,
+        provider_id: "cap:$clean_slug",
+        ce_uri: ce_uri.clone(),
+        title: clean_title.clone(),
+        owner: org_id.clone(),
+        catalog_path: "/api/trana/catalog",
+        embed_supported: true,
+        languages: ["en"],
+        required_cap: "net.scale:app:$clean_slug",
+    }
+    let dna = CellDna {
+        id: "cell:$clean_org.$clean_slug@$clean_ver",
+        name: clean_slug.clone(),
+        version: clean_ver.clone(),
+        kind: TRANA_PROVIDER_KIND,
+        ce_uri: ce_uri.clone(),
+        description: "Independent ce:// capability for $clean_title owned by $org_id.",
+        capabilities: ["trana.content:read", "$clean_org.$clean_slug:read"],
+    }
+    let catalog = TranaCatalog {
+        ok: true,
+        protocol: TRANA_CONTENT_PROTOCOL,
+        provider_id: "cap:$clean_slug",
+        ce_uri: ce_uri.clone(),
+        kind: clean_kind.clone(),
+        items: [
+            CatalogItem {
+                id: "$clean_slug-home",
+                title: clean_title.clone(),
+                domain: clean_kind.clone(),
+                ce_uri: ce_uri.clone(),
+                host_cap: ce_uri.clone(),
+                kind: clean_kind.clone(),
+            },
+        ],
+    }
+    let market_bundle = MarketBundleDescriptor {
+        schema: MARKET_BUNDLE_SCHEMA,
+        bundle_id: "$clean_org-$clean_slug-starter",
+        title: "$clean_title Starter Bundle",
+        version: clean_ver.clone(),
+        owner: org_id.clone(),
+        visibility: OrgScope.OrgInternal,
+        ce_uri: ce_uri.clone(),
+        capabilities: [ce_uri.clone()],
+        required_rights: [PeerRight.Read, PeerRight.Catalog],
+    }
+    let digest_hex = blake3_hex_str("ce-starter-bundle|$ce_uri|$org_id|$clean_title|$clean_kind|$clean_ver", 16)
+    StarterBundle {
+        ce_uri: move ce_uri,
+        org_id: move org_id,
+        bundle_cid: "cid:bnd-$digest_hex",
+        manifest: move manifest,
+        dna: move dna,
+        catalog: move catalog,
+        market_bundle: move market_bundle,
+    }
+}

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>ce://installer — 2-Command Universal Installer &amp; Org-Connect Kit</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090b0f;
+      --surface: #12161d;
+      --surface-2: #171c25;
+      --line: #262e3b;
+      --ink: #f1f4f8;
+      --muted: #98a2b3;
+      --amber: #f5a524;
+      --green: #7bd88f;
+      --rose: #ff5c77;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background:
+        radial-gradient(900px 420px at 88% -8%, rgba(245, 165, 36, 0.12), transparent 60%),
+        radial-gradient(700px 360px at 10% 0%, rgba(123, 216, 143, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      padding: 20px 16px 64px;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .topbar {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+      margin-bottom: 20px; padding: 12px 14px;
+      background: rgba(18, 22, 29, 0.92);
+      border: 1px solid var(--line); border-radius: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.02em; }
+    .dot { width: 10px; height: 10px; border-radius: 999px; background: var(--green); box-shadow: 0 0 12px var(--green); }
+    .nav { display: flex; flex-wrap: wrap; gap: 6px; }
+    a.pill, button.btn {
+      font-family: var(--sans); font-size: 13px; font-weight: 600;
+      color: var(--ink); background: var(--surface-2);
+      border: 1px solid var(--line); border-radius: 999px;
+      padding: 7px 12px; text-decoration: none; cursor: pointer;
+    }
+    a.pill:hover, button.btn:hover { border-color: var(--amber); color: var(--amber); }
+    a.pill.primary, button.btn.primary { border-color: rgba(245, 165, 36, 0.55); color: var(--amber); }
+    .hero, .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 22px;
+      margin-bottom: 16px;
+    }
+    .eyebrow {
+      display: inline-block; font-family: var(--mono); font-size: 12px; color: var(--green);
+      border: 1px solid rgba(123, 216, 143, 0.35); border-radius: 999px; padding: 3px 10px;
+    }
+    h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.12; margin: 12px 0 8px; letter-spacing: -0.03em; }
+    h2 { font-size: 18px; margin: 0 0 10px; letter-spacing: -0.015em; }
+    p.lead { color: var(--muted); font-size: 15px; margin: 0 0 14px; max-width: 720px; }
+    .cmd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+    .cmd-box {
+      background: #0a0d12; border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .cmd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+    pre {
+      margin: 0; font-family: var(--mono); font-size: 12.5px; color: #e2e8f0;
+      overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    }
+    .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .stat {
+      background: #0d1117; border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+    }
+    .stat .k { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat .v { font-family: var(--mono); font-size: 15px; font-weight: 700; margin-top: 4px; color: var(--ink); }
+    .list { display: grid; gap: 8px; }
+    .item {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center;
+      background: #0d1117; border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px;
+    }
+    .item code { font-family: var(--mono); font-size: 12px; color: var(--amber); }
+    .status { font-family: var(--mono); font-size: 12px; color: var(--green); min-height: 18px; margin-top: 8px; }
+    .muted { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span><span>ce://installer</span></div>
+      <div class="nav">
+        <a class="pill primary" href="ce://installer">Installer</a>
+        <a class="pill" href="ce://trana">ce://trana</a>
+        <a class="pill" href="ce://market">ce://market</a>
+        <a class="pill" href="ce://devices">ce://devices</a>
+        <a class="pill" href="ce://approve">ce://approve</a>
+      </div>
+    </div>
+
+    <section class="hero">
+      <span class="eyebrow">TRANA-CAP-CONTENT-1.0 · MIT OR Apache-2.0 · Pure Blood 0.0.26</span>
+      <h1>2 commands from zero to shipping <code>ce://</code> capabilities.</h1>
+      <p class="lead">
+        Zero-root universal bootstrap kit for humans, organizations, and AI agents. Installs
+        <code>ce-cap-init</code>, the portable <code>ce-browser-and-cap-hosting</code> agent skill across all 5 standard
+        skill directories, probes <code>https://ce-net.com/mcp</code>, and scaffolds a ready-to-deploy capability with
+        default-deny capability security and zero loopback leaks.
+      </p>
+      <div class="cmd-grid">
+        <div class="cmd-box">
+          <div class="cmd-head"><span>COMMAND 1 · BOOTSTRAP</span><button class="btn" type="button" onclick="copyText('cmd1')">Copy</button></div>
+          <pre id="cmd1">curl -fsSL https://ce-net.com/up | sh</pre>
+          <span class="muted">Minimal Alpine/BusyBox (no <code>python3</code>/<code>openssl</code>): <code>sh up.sh --cap-only</code></span>
+        </div>
+        <div class="cmd-box">
+          <div class="cmd-head"><span>COMMAND 2 · SCAFFOLD &amp; VALIDATE</span><button class="btn primary" type="button" onclick="copyText('cmd2')">Copy</button></div>
+          <pre id="cmd2">ce-cap-init demo-lab --org acme-corp &amp;&amp; ce-cap-validate ./demo-lab</pre>
+          <span class="muted">Generates &amp; POSIX-validates <code>.well-known/ce-capability.json</code>, <code>.cell/dna.json</code>, <code>api/trana/catalog</code>, <code>market-bundle.json</code>, <code>index.html</code>.</span>
+        </div>
+      </div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <h2>Verification &amp; Packaging</h2>
+      <div class="meta-grid">
+        <div class="stat"><div class="k">Core Cell</div><div class="v">ce.org_connect@1.0.0</div></div>
+        <div class="stat"><div class="k">Runtime</div><div class="v">Pure Blood 0.0.26</div></div>
+        <div class="stat"><div class="k">Protocol</div><div class="v">TRANA-CAP-CONTENT-1.0</div></div>
+        <div class="stat"><div class="k">Transport</div><div class="v">PQC ce-scale (fail-closed)</div></div>
+      </div>
+    </section>
+
+    <section class="card" id="org-connect">
+      <h2>Sovereign Org-Connect Core (<code>cell:ce.org_connect@1.0.0</code>)</h2>
+      <p class="muted">
+        Deterministic <code>org:&lt;slug&gt;</code> identities, scoped cross-org <code>OrgPeerGrant</code> delegation with
+        monotonic attenuation, cascading revocation, and fail-closed <code>CrossOrgDenied</code> / <code>EscalationDenied</code> /
+        <code>SecretRejected</code> / <code>LoopbackForbidden</code> enforcement.
+      </p>
+      <pre style="background:#0a0d12;border:1px solid var(--line);border-radius:12px;padding:14px;">ce-org-connect self-check
+ce-org-connect create-org --slug acme-corp --name "Acme Corp" --owner-key &lt;hex&gt; --caps ce://demo-lab --state orgs.json
+ce-org-connect peer-grant --from org:acme-corp --to org:beta-labs --caps ce://demo-lab --rights read,catalog --ttl-s 3600 --state orgs.json
+ce-org-connect attenuate --parent-id &lt;id&gt; --from org:beta-labs --to org:gamma-io --caps ce://demo-lab --rights read --ttl-s 1800 --state orgs.json
+ce-org-connect authorize --from org:gamma-io --to org:acme-corp --cap ce://demo-lab --right read --grant-id &lt;child&gt; --state orgs.json
+ce-org-connect revoke --from org:acme-corp --grant-id &lt;id&gt; --state orgs.json</pre>
+    </section>
+
+    <section class="card">
+      <h2>Packaged Artifacts</h2>
+      <div class="list">
+        <div class="item"><span>Command 1 — Zero-Root Installer Script (<code>--cap-only</code>)</span><a class="pill" href="./up.sh">up.sh</a></div>
+        <div class="item"><span>Command 2 — Standalone Capability Scaffolder</span><a class="pill" href="./ce-cap-init">ce-cap-init</a></div>
+        <div class="item"><span>Zero-Dep POSIX Validator (no <code>python3</code>/<code>jq</code>)</span><a class="pill" href="./ce-cap-validate">ce-cap-validate</a></div>
+        <div class="item"><span>Plain-Text AI Agent Onboarding (&lt;40 lines)</span><a class="pill" href="./onboarding.txt">onboarding.txt</a></div>
+        <div class="item"><span>Portable AI-Agent Skill (<code>ce-browser-and-cap-hosting</code>)</span><a class="pill" href="./skills/ce-browser-and-cap-hosting/SKILL.md">SKILL.md</a></div>
+        <div class="item"><span>Capability Manifest (<code>TRANA-CAP-CONTENT-1.0</code>)</span><a class="pill" href="./.well-known/ce-capability.json">ce-capability.json</a></div>
+        <div class="item"><span>Catalog Endpoint</span><a class="pill" href="./api/trana/catalog">catalog</a></div>
+        <div class="item"><span>SHA-256 Checksums</span><a class="pill" href="./SHA256SUMS.txt">SHA256SUMS.txt</a></div>
+      </div>
+    </section>
+  </div>
+  <script>
+    function copyText(id) {
+      var el = document.getElementById(id);
+      var status = document.getElementById('status');
+      if (!el) return;
+      var text = el.textContent.trim();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function() {
+          status.textContent = 'Copied: ' + text;
+        }).catch(function() {
+          status.textContent = 'Select and copy: ' + text;
+        });
+      } else {
+        status.textContent = 'Select and copy: ' + text;
+      }
+    }
+  </script>
+</body>
+</html>

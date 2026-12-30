@@ -1,0 +1,66 @@
+{
+  "ok": true,
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "provider_id": "cap:installer",
+  "ce_uri": "ce://installer",
+  "owner": "org:ce-net",
+  "kind": "installer",
+  "items": [
+    {
+      "id": "ce-net-up-sh",
+      "title": "Command 1: Zero-Root Universal Installer (up.sh, supports --cap-only)",
+      "domain": "installer",
+      "ce_uri": "ce://installer/up.sh",
+      "host_cap": "ce://installer",
+      "kind": "installer"
+    },
+    {
+      "id": "ce-cap-init",
+      "title": "Command 2: Capability Scaffolder (ce-cap-init)",
+      "domain": "installer",
+      "ce_uri": "ce://installer/ce-cap-init",
+      "host_cap": "ce://installer",
+      "kind": "installer"
+    },
+    {
+      "id": "ce-cap-validate",
+      "title": "Zero-Dep POSIX Capability Validator (ce-cap-validate)",
+      "domain": "verification",
+      "ce_uri": "ce://installer/ce-cap-validate",
+      "host_cap": "ce://installer",
+      "kind": "validator"
+    },
+    {
+      "id": "onboarding-txt",
+      "title": "Compact Plain-Text Agent Onboarding Guide (onboarding.txt)",
+      "domain": "docs",
+      "ce_uri": "ce://installer/onboarding.txt",
+      "host_cap": "ce://installer",
+      "kind": "docs"
+    },
+    {
+      "id": "ce-org-connect-core",
+      "title": "Pure Blood 0.0.26 Org-Connect Core (cell:ce.org_connect@1.0.0)",
+      "domain": "security",
+      "ce_uri": "ce://installer/#org-connect",
+      "host_cap": "ce://installer",
+      "kind": "cell"
+    },
+    {
+      "id": "ce-browser-and-cap-hosting-skill",
+      "title": "Portable AI-Agent Skill: ce-browser-and-cap-hosting",
+      "domain": "skills",
+      "ce_uri": "ce://installer/skills/ce-browser-and-cap-hosting/SKILL.md",
+      "host_cap": "ce://installer",
+      "kind": "skill"
+    },
+    {
+      "id": "sha256-checksums",
+      "title": "SHA-256 Release Digests (SHA256SUMS.txt)",
+      "domain": "verification",
+      "ce_uri": "ce://installer/SHA256SUMS.txt",
+      "host_cap": "ce://installer",
+      "kind": "verification"
+    }
+  ]
+}

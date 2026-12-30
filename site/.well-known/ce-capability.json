@@ -1,0 +1,13 @@
+{
+  "schema": "ce.capability.manifest@1",
+  "protocol": "TRANA-CAP-CONTENT-1.0",
+  "kind": "trana.content.provider@1",
+  "provider_id": "cap:installer",
+  "ce_uri": "ce://installer",
+  "title": "CE-Net 2-Command Installer & Org-Connect Kit",
+  "owner": "org:ce-net",
+  "catalog_path": "/api/trana/catalog",
+  "embed_supported": true,
+  "languages": ["en"],
+  "required_cap": "net.scale:app:installer"
+}

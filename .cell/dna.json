@@ -1,0 +1,24 @@
+{
+  "id": "cell:ce.org_connect@1.0.0",
+  "name": "ce-org-connect",
+  "version": "1.0.0",
+  "license": "MIT OR Apache-2.0",
+  "kind": "ce.org.peering.core@1",
+  "ce_uri": "ce://installer",
+  "runtime": "pure-blood-0.0.26",
+  "description": "Deterministic sovereign org identity creation (org:<slug>), scoped cross-organization capability peering with attenuation & cascading revocation, fail-closed secret/loopback guards, and TRANA-CAP-CONTENT-1.0 starter bundle generator.",
+  "entrypoint": "./bin/ce-org-connect",
+  "capabilities": [
+    "ce.org_connect:create",
+    "ce.org_connect:peer",
+    "ce.org_connect:bundle"
+  ],
+  "security": {
+    "default_deny": true,
+    "loopback_forbidden": true,
+    "secret_scanner": true,
+    "attenuation_monotonic": true,
+    "cascading_revocation": true,
+    "pqc_transport": "ML-KEM-768+X25519/ML-DSA-65+Ed25519/ChaCha20-Poly1305"
+  }
+}

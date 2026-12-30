@@ -1,0 +1,318 @@
+namespace ce_org_connect
+
+@derive(std.Json)
+priv struct ErrJson {
+    pub ok: bool,
+    pub error: str,
+    pub detail: str,
+}
+
+@derive(std.Json)
+priv struct RevokeResp {
+    pub ok: bool,
+    pub grant_id: str,
+    pub revoked_count: u64,
+}
+
+@derive(std.Json)
+priv struct SelfCheckResp {
+    pub ok: bool,
+    pub version: str,
+    pub cell: str,
+    pub protocol: str,
+    pub org_id: str,
+    pub grant_id: str,
+    pub decision_cid: str,
+    pub bundle_cid: str,
+}
+
+priv fn emit(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(s) catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("ce-org-connect: stdout write error")
+    }
+}
+
+priv fn fail_json(code: str, detail: str) -> u8 needs { std.sys.Stdio } {
+    let payload = ErrJson { ok: false, error: code.clone(), detail: detail.clone() }
+    emit("${std.json.encode(payload)}\n")
+    1
+}
+
+priv fn flag_val(args: Vec<str>, name: str, fallback: str) -> str {
+    let i: u64 = 1
+    while i + 1 < args.len() {
+        if args[i] == name {
+            return args[i + 1].clone()
+        }
+        i += 1
+    }
+    fallback.clone()
+}
+
+priv fn split_non_empty(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if raw.trim().is_empty() {
+        return out
+    }
+    let parts = raw.split(",")
+    for i in 0..parts.len() {
+        let p = parts[i].trim()
+        if !p.is_empty() {
+            out.push(move p)
+        }
+    }
+    out
+}
+
+priv fn parse_rights_csv(raw: str) -> Vec<PeerRight> fails { OrgError } {
+    let parts = split_non_empty(raw)
+    let out: Vec<PeerRight> = []
+    for i in 0..parts.len() {
+        let .Some(r) = parse_right(parts[i]) else {
+            fail .InvalidInput
+        }
+        out.push(r)
+    }
+    out
+}
+
+priv fn now_secs() -> u64 needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    if ts.ns <= 0 {
+        return 1798589000
+    }
+    (ts.ns / 1000000000).to_u64()
+}
+
+priv fn load_state(path: str) -> OrgConnectState needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => false,
+    }
+    if path.is_empty() || !exists {
+        return new_org_connect_state()
+    }
+    let txt = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return new_org_connect_state(),
+        std.Malformed { .. } => return new_org_connect_state(),
+    }
+    std.json.decode<OrgConnectState>(txt) catch {
+        std.json.Bad { .. } => new_org_connect_state(),
+    }
+}
+
+priv fn save_state(path: str, st: OrgConnectState) -> bool needs { std.sys.Fs } {
+    if path.is_empty() {
+        return true
+    }
+    let body = std.json.encode(st)
+    std.sys.write_text(path, body) catch {
+        std.sys.IoError { .. } => return false,
+    }
+    true
+}
+
+priv fn run_self_check() -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    let now_s = now_secs()
+    let st = new_org_connect_state()
+    let org_a = create_org(mut st, "acme-corp", "Acme Corp", "0123456789abcdef0123456789abcdef", OrgScope.OrgInternal, ["ce://demo-lab"], now_s) catch {
+        e => return fail_json(error_name(e), "self-check org_a failed")
+    }
+    let _ = create_org(mut st, "beta-labs", "Beta Labs", "fedcba9876543210fedcba9876543210", OrgScope.OrgInternal, [], now_s) catch {
+        e => return fail_json(error_name(e), "self-check org_b failed")
+    }
+    let g = issue_peer_grant(mut st, "org:acme-corp", "org:beta-labs", ["ce://demo-lab"], [PeerRight.Read, PeerRight.Catalog], 3600, now_s) catch {
+        e => return fail_json(error_name(e), "self-check grant failed")
+    }
+    let dec = authorize_peer_access(st, .Some(g.clone()), "org:beta-labs", "org:acme-corp", "ce://demo-lab", PeerRight.Read, now_s + 1) catch {
+        e => return fail_json(error_name(e), "self-check auth failed")
+    }
+    let spec = BundleSpec {
+        slug: "demo-lab",
+        org_slug: "acme-corp",
+        title: "Demo Lab",
+        kind: "labs",
+        version: "1.0.0",
+    }
+    let b = build_starter_bundle(spec) catch {
+        e => return fail_json(error_name(e), "self-check bundle failed")
+    }
+    let resp = SelfCheckResp {
+        ok: dec.allowed,
+        version: ORG_CONNECT_VERSION,
+        cell: "cell:ce.org_connect@1.0.0",
+        protocol: TRANA_CONTENT_PROTOCOL,
+        org_id: org_a.org_id,
+        grant_id: g.grant_id,
+        decision_cid: dec.decision_cid,
+        bundle_cid: b.bundle_cid,
+    }
+    emit("${std.json.encode(resp)}\n")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+            emit("usage: ce-org-connect <version|self-check|create-org|register-cap|peer-grant|attenuate|revoke|authorize|bundle> [flags]\n")
+            emit("  create-org    --slug SLUG --name NAME --owner-key HEX [--scope OrgInternal] [--caps ce://a,ce://b] [--state FILE]\n")
+            emit("  register-cap  --org org:a --cap ce://new-app [--state FILE]\n")
+            emit("  peer-grant  --from org:a --to org:b --caps ce://a --rights read,catalog [--ttl-s 3600] [--state FILE]\n")
+            emit("  attenuate   --parent-id ID --from org:b --to org:c --caps ce://a --rights read [--ttl-s 1800] [--state FILE]\n")
+            emit("  revoke      --from org:a --grant-id ID [--state FILE]\n")
+            emit("  authorize   --from org:b --to org:a --cap ce://a --right read --grant-id ID [--state FILE]\n")
+            emit("  bundle      --slug SLUG --org ORG_SLUG [--title TITLE] [--kind labs] [--version 1.0.0]\n")
+            return 0
+        }
+
+        let cmd = args[0].clone()
+        if cmd == "version" || cmd == "--version" {
+            emit("ce-org-connect $ORG_CONNECT_VERSION (cell:ce.org_connect@1.0.0, Pure Blood 0.0.26)\n")
+            return 0
+        }
+        if cmd == "self-check" {
+            return run_self_check()
+        }
+
+        let now_s = now_secs()
+        let state_path = flag_val(args, "--state", "")
+
+        if cmd == "bundle" {
+            let slug = flag_val(args, "--slug", "")
+            let org_slug = flag_val(args, "--org", "")
+            let title = flag_val(args, "--title", "$slug Capability")
+            let kind = flag_val(args, "--kind", "app")
+            let ver = flag_val(args, "--version", "1.0.0")
+            let spec = BundleSpec {
+                slug: move slug,
+                org_slug: move org_slug,
+                title: move title,
+                kind: move kind,
+                version: move ver,
+            }
+            let b = build_starter_bundle(spec) catch {
+                e => return fail_json(error_name(e), "bundle generation rejected")
+            }
+            emit("${std.json.encode(b)}\n")
+            return 0
+        }
+
+        if cmd == "register-cap" {
+            let org_id = flag_val(args, "--org", "")
+            let cap_uri = flag_val(args, "--cap", "")
+            let st = load_state(state_path)
+            let updated = register_org_cap(mut st, org_id, cap_uri) catch {
+                e => return fail_json(error_name(e), "register-cap rejected")
+            }
+            if !save_state(state_path, st) {
+                return fail_json("IoError", "failed writing state file")
+            }
+            emit("${std.json.encode(updated)}\n")
+            return 0
+        }
+
+        if cmd == "create-org" {
+            let slug = flag_val(args, "--slug", "")
+            let name = flag_val(args, "--name", slug)
+            let owner_key = flag_val(args, "--owner-key", "")
+            let scope_raw = flag_val(args, "--scope", "OrgInternal")
+            let caps_raw = flag_val(args, "--caps", "")
+            let .Some(scope) = parse_scope(scope_raw) else {
+                return fail_json("InvalidInput", "invalid --scope")
+            }
+            let st = load_state(state_path)
+            let ident = create_org(mut st, slug, name, owner_key, scope, split_non_empty(caps_raw), now_s) catch {
+                e => return fail_json(error_name(e), "create-org rejected")
+            }
+            if !save_state(state_path, st) {
+                return fail_json("IoError", "failed writing state file")
+            }
+            emit("${std.json.encode(ident)}\n")
+            return 0
+        }
+
+        if cmd == "peer-grant" {
+            let from_org = flag_val(args, "--from", "")
+            let to_org = flag_val(args, "--to", "")
+            let caps_raw = flag_val(args, "--caps", "")
+            let rights_raw = flag_val(args, "--rights", "read,catalog")
+            let ttl_str = flag_val(args, "--ttl-s", "3600")
+            let ttl_s = std.num.parse_u64(ttl_str) catch {
+                std.Malformed { .. } => return fail_json("InvalidInput", "invalid --ttl-s"),
+                std.Overflow { .. } => return fail_json("InvalidInput", "overflow --ttl-s"),
+            }
+            let rights = parse_rights_csv(rights_raw) catch {
+                e => return fail_json(error_name(e), "invalid --rights")
+            }
+            let st = load_state(state_path)
+            let grant = issue_peer_grant(mut st, from_org, to_org, split_non_empty(caps_raw), rights, ttl_s, now_s) catch {
+                e => return fail_json(error_name(e), "peer-grant rejected")
+            }
+            if !save_state(state_path, st) {
+                return fail_json("IoError", "failed writing state file")
+            }
+            emit("${std.json.encode(grant)}\n")
+            return 0
+        }
+
+        if cmd == "attenuate" {
+            let parent_id = flag_val(args, "--parent-id", "")
+            let from_org = flag_val(args, "--from", "")
+            let to_org = flag_val(args, "--to", "")
+            let caps_raw = flag_val(args, "--caps", "")
+            let rights_raw = flag_val(args, "--rights", "read")
+            let ttl_str = flag_val(args, "--ttl-s", "1800")
+            let ttl_s = std.num.parse_u64(ttl_str) catch {
+                std.Malformed { .. } => return fail_json("InvalidInput", "invalid --ttl-s"),
+                std.Overflow { .. } => return fail_json("InvalidInput", "overflow --ttl-s"),
+            }
+            let rights = parse_rights_csv(rights_raw) catch {
+                e => return fail_json(error_name(e), "invalid --rights")
+            }
+            let st = load_state(state_path)
+            let grant = attenuate_peer_grant(mut st, parent_id, from_org, to_org, split_non_empty(caps_raw), rights, ttl_s, now_s) catch {
+                e => return fail_json(error_name(e), "attenuate rejected")
+            }
+            if !save_state(state_path, st) {
+                return fail_json("IoError", "failed writing state file")
+            }
+            emit("${std.json.encode(grant)}\n")
+            return 0
+        }
+
+        if cmd == "revoke" {
+            let from_org = flag_val(args, "--from", "")
+            let grant_id = flag_val(args, "--grant-id", "")
+            let st = load_state(state_path)
+            let cnt = revoke_peer_grant(mut st, from_org, grant_id) catch {
+                e => return fail_json(error_name(e), "revoke rejected")
+            }
+            if !save_state(state_path, st) {
+                return fail_json("IoError", "failed writing state file")
+            }
+            let resp = RevokeResp { ok: true, grant_id: move grant_id, revoked_count: cnt }
+            emit("${std.json.encode(resp)}\n")
+            return 0
+        }
+
+        if cmd == "authorize" {
+            let from_org = flag_val(args, "--from", "")
+            let to_org = flag_val(args, "--to", "")
+            let cap_uri = flag_val(args, "--cap", "")
+            let right_raw = flag_val(args, "--right", "read")
+            let grant_id = flag_val(args, "--grant-id", "")
+            let .Some(req_right) = parse_right(right_raw) else {
+                return fail_json("InvalidInput", "invalid --right")
+            }
+            let st = load_state(state_path)
+            let gopt: Option<OrgPeerGrant> = if grant_id.is_empty() { .None } else { lookup_grant(st, grant_id) }
+            let dec = authorize_peer_access(st, gopt, from_org, to_org, cap_uri, req_right, now_s) catch {
+                e => return fail_json(error_name(e), "authorize denied")
+            }
+            emit("${std.json.encode(dec)}\n")
+            return 0
+        }
+
+        fail_json("InvalidInput", "unknown command '$cmd'")
+    }
+}
